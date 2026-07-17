@@ -31,16 +31,40 @@ SECS=48                 # generate a little long; trimming eats a second or two
 LUFS=-18                # music sits a touch louder than -20 ambience beds
 XFADE=3                 # loop crossfade
 
-# Two negative prompts. sm-music trends slow and mellow, so fast dances need
-# "slow, ballad" actively pushed away; ballads obviously must not.
-NEG_COMMON="vocals, singing, voice, choir, lyrics, rap, drum machine, synthesizer, electronic"
-NEG_FAST="$NEG_COMMON, slow, ballad, mournful, ambient, sparse"
-NEG_SLOW="$NEG_COMMON, fast, frantic"
-CFG_FAST=5              # push hard toward the up-tempo cue
-CFG_SLOW=4
+# Quality: sa3 defaults to 8 diffusion steps, which is fine for short noisy SFX
+# but leaves sustained music full of intermittent artifacts between the notes —
+# the model hasn't had enough passes to resolve clean tones. 25 steps clears it.
+STEPS=25
 
-WAV_ONLY=0
-[[ "${1:-}" == "--wav" ]] && WAV_ONLY=1
+# CFG is where the pain was. Anything above ~3.0 with a prominent drum in the mix
+# oversaturates into audible distortion ("the EQ is screwed up") — isolated with a
+# same-seed cfg ladder, 3.0 was the last clean rung. So fast tunes generate at 3.0
+# and get their low-end from the PROMPT (a deep drum), not from cranked guidance.
+# Ballads have no heavy drum to distort and hold together fine at 3.5.
+#
+# The drum-vs-melody BALANCE is also a prompt job, not a mix job — you can't turn
+# down a stem after the fact. So fast prompts lead with the melodic instrument and
+# place the drum "soft / gently / underneath", or it buries everything. No post EQ:
+# the un-EQ'd drum tone at cfg 3.0 sounded best; boosting only made it boomy.
+CFG_FAST=3.0
+CFG_SLOW=3.5
+
+# The anti-modern terms are load-bearing, not optional. Asking for a "bass drum"
+# or "deep drum" makes sm-music reach for a modern kick — you get rap/rock beats
+# under your medieval tune. The fix is twofold: name PERIOD percussion in the
+# prompt (frame drum, bodhran — tabor tested unreliable, it often didn't render)
+# and actively negate every modern-kit/beat term here. Frequency-shaping words
+# ("thin, tinny") are still kept OUT — they coloured the sound badly.
+MODERN="drum kit, kick drum, bass drum, drum machine, electronic, rap, hip hop, rock, pop, modern beat"
+NEG_FAST="vocals, singing, voice, choir, lyrics, slow, ballad, $MODERN"
+NEG_SLOW="vocals, singing, voice, choir, lyrics, fast, frantic, $MODERN"
+
+WAV_ONLY=0; ONLY_TEMPO=""
+for a in "$@"; do case "$a" in
+    --wav)  WAV_ONLY=1 ;;
+    --fast) ONLY_TEMPO=fast ;;   # regenerate only the dances, leave ballads alone
+    --slow) ONLY_TEMPO=slow ;;
+esac; done
 command -v ffmpeg >/dev/null 2>&1 || { echo "error: ffmpeg not found" >&2; exit 1; }
 [[ -x "$SA3" ]] || { echo "error: Stable Audio 3 not installed — run ./setup.sh" >&2; exit 1; }
 
@@ -51,27 +75,31 @@ command -v ffmpeg >/dev/null 2>&1 || { echo "error: ffmpeg not found" >&2; exit 
 # drift mellow otherwise. Instruments span the requested palette (plucked, keys,
 # bowed/wind, folksy), 1–3 each, always named so the arrangement stays small.
 SONGS=(
-# ── FAST — dancing, foot-stomping (20) ───────────────────────────────────
-"lute_jig|fast|fast lively solo lute jig, brisk 140 BPM, driving plucked rhythm, foot-stomping tavern dance, energetic and merry"
-"fiddle_reel|fast|blazing fast solo fiddle reel, 160 BPM, frenetic bowing, foot-stomping barn dance, wild raucous and driving"
-"mandolin_reel|fast|fast solo mandolin reel, rapid tremolo picking, 150 BPM, lively bouncing folk dance, joyful and driving"
-"gittern_saltarello|fast|fast medieval gittern saltarello, leaping 150 BPM dance rhythm, energetic plucking, spirited court romp"
-"harp_reel|fast|fast celtic harp reel, rapid driving arpeggios, 145 BPM, lively dancing energy, bright and rollicking"
-"lute_galliard|fast|brisk solo lute galliard, lively 140 BPM court dance, springing plucked rhythm, energetic and bright"
-"harpsichord_gigue|fast|fast baroque harpsichord gigue, brisk 145 BPM, bouncing ornamented runs, lively and spirited"
-"recorder_galliard|fast|fast renaissance recorder galliard, brisk 140 BPM, sprightly leaping woodwind, bouncy and merry"
-"fiddle_hoedown|fast|raucous solo fiddle hoedown, blazing 165 BPM, foot-stomping and hand-clapping, wild country dance, frenzied"
-"concertina_hornpipe|fast|lively concertina hornpipe, bouncy dotted 130 BPM rhythm, sailors dancing, spirited and jaunty"
-"accordion_polka|fast|fast lively accordion polka, bouncy 150 BPM oom-pah, festive village dancing, boisterous and energetic"
-"accordion_tarantella|fast|fast accordion tarantella, whirling frantic 160 BPM, breathless italian dance, driving and wild"
-"hurdygurdy_branle|fast|driving solo hurdy-gurdy branle, earthy 140 BPM drone, stomping medieval dance, rhythmic and raucous"
-"dulcimer_reel|fast|fast hammered dulcimer reel, rapid hammering 150 BPM, bright cascading notes, lively dancing"
-"pipe_tabor_dance|fast|fast pipe and tabor village dance, driving 150 BPM drum, festive peasant reel, energetic and rhythmic"
-"bagpipe_jig|fast|lively solo bagpipes jig, rousing 130 BPM drone, brisk skirling melody, festive and driving"
-"whistle_bodhran_jig|fast|fast tin whistle and bodhran drum jig, driving 150 BPM percussion, foot-stomping celtic dance, rollicking"
-"fiddle_flute_jig|fast|fast fiddle and wooden flute jig, spirited 145 BPM interplay, bright driving tavern dance, lively"
-"lute_fiddle_reel|fast|fast lute and fiddle reel, energetic 155 BPM strumming and bowing, boisterous foot-stomping dance"
-"mandolin_fiddle_bodhran_trio|fast|fast mandolin fiddle and bodhran trio, driving 155 BPM, raucous foot-stomping tavern reel, festive and wild"
+# ── FAST — dancing (20) ──────────────────────────────────────────────────
+# Structure: [lead instrument] leading up front, a soft PERIOD drum (frame drum or
+# bodhran only — never "bass drum", which the model renders as a modern kick) on
+# the beat underneath. Melody prominent, drum supporting. 4th field pins a seed:
+# these four were auditioned and approved, so they're locked to their exact roll.
+"lute_jig|fast|fast lively lute jig, 140 BPM, bright lute leading the melody up front, a soft bodhran drum keeping time gently underneath, merry rustic medieval tavern dance|202"
+"fiddle_reel|fast|fast fiddle reel, 155 BPM, energetic fiddle leading front and center, a soft deep frame drum thumping gently under the tune, driving rustic medieval tavern|201"
+"harp_reel|fast|fast folk harp dance, 145 BPM, cascading harp melody up front, a gentle deep frame drum below, warm and driving medieval tavern|103"
+"hurdygurdy_branle|fast|lively hurdy-gurdy dance, 135 BPM, bright hurdy-gurdy melody leading over its drone, a soft low frame drum gently on the beat, medieval village|102"
+"mandolin_reel|fast|fast mandolin reel, 150 BPM, bright mandolin melody up front, a gentle frame drum on the beat underneath, lively medieval tavern dance|210"
+"gittern_saltarello|fast|fast gittern saltarello, 150 BPM, plucked gittern leading the dance, a soft bodhran drum tapping quietly on the beat underneath, spirited medieval tavern|211"
+"lute_galliard|fast|fast lute galliard, 140 BPM, bright lute melody up front, a gentle frame drum on the downbeat underneath, spirited medieval court dance|212"
+"harpsichord_gigue|fast|fast harpsichord gigue, 145 BPM, ornate harpsichord leading, a soft bodhran drum keeping time gently beneath, lively baroque tavern|213"
+"recorder_galliard|fast|fast recorder galliard, 140 BPM, bright wooden recorder melody front and center, a soft frame drum tapping gently on the beat underneath, sprightly medieval dance|214"
+"fiddle_hoedown|fast|fast fiddle hoedown, 160 BPM, wild fiddle leading the dance, a soft frame drum driving gently underneath, rowdy rustic medieval tavern|215"
+"concertina_hornpipe|fast|lively concertina hornpipe, 130 BPM, concertina leading up front, a gentle bodhran drum on the bouncy beat underneath, jaunty medieval tavern|216"
+"accordion_polka|fast|fast accordion polka, 150 BPM, accordion leading the melody, a soft frame drum keeping the oom-pah beat gently underneath, festive medieval village tavern|217"
+"accordion_tarantella|fast|fast accordion tarantella, 160 BPM, whirling accordion up front, a soft bodhran drum pulsing under the frantic dance, lively medieval tavern|218"
+"dulcimer_reel|fast|fast hammered dulcimer reel, 150 BPM, bright dulcimer melody up front, a gentle frame drum tapping under the tune, lively medieval tavern|219"
+"pipe_tabor_dance|fast|fast pipe dance, 150 BPM, wooden pipe leading the melody, a soft frame drum keeping time gently beneath, festive medieval village tavern|220"
+"bagpipe_jig|fast|lively bagpipe jig, 130 BPM, skirling bagpipes leading up front, a soft frame drum thumping gently on the beat underneath, rousing medieval tavern|221"
+"whistle_bodhran_jig|fast|fast tin whistle jig, 150 BPM, bright whistle leading the dance, a soft bodhran drum pulsing gently underneath on the beat, rollicking medieval tavern|222"
+"fiddle_flute_jig|fast|fast fiddle and wooden flute jig, 145 BPM, fiddle and flute leading the melody together, a soft frame drum on the beat underneath, bright driving medieval tavern|223"
+"lute_fiddle_reel|fast|fast lute and fiddle reel, 155 BPM, lute and fiddle leading up front, a soft bodhran drum driving gently beneath, boisterous medieval tavern|224"
+"mandolin_fiddle_bodhran_trio|fast|fast mandolin and fiddle reel, 155 BPM, mandolin and fiddle leading the dance, a soft bodhran drum keeping the beat gently underneath, festive rustic medieval tavern|225"
 # ── SLOW — ballads, airs, laments (10) ───────────────────────────────────
 "lute_lament|slow|slow mournful solo lute, sad medieval ballad, gentle plucked strings, wistful and tender"
 "harp_ballad|slow|solo celtic harp, tender slow ballad, flowing gentle arpeggios, bittersweet and warm"
@@ -90,16 +118,18 @@ echo "Generating ${#SONGS[@]} instrumental pieces at ~${SECS}s → clean-end + l
 echo
 
 for entry in "${SONGS[@]}"; do
-    name="${entry%%|*}"
-    rest="${entry#*|}"
-    tempo="${rest%%|*}"
-    prompt="${rest#*|}"
+    # name|tempo|prompt|seed  — seed optional. Pinning a seed makes an approved
+    # tune reproducible across rebuilds; omit it to re-roll randomly.
+    IFS='|' read -r name tempo prompt seed <<< "$entry"
+    [[ -n "$ONLY_TEMPO" && "$tempo" != "$ONLY_TEMPO" ]] && continue
     if [[ "$tempo" == "fast" ]]; then NEG="$NEG_FAST"; CFG="$CFG_FAST"
     else                              NEG="$NEG_SLOW"; CFG="$CFG_SLOW"; fi
+    SEED_ARG=(); [[ -n "$seed" ]] && SEED_ARG=(--seed "$seed")
     printf '  %-30s %-4s ' "$name" "$tempo"
 
     "$SA3" --prompt "$prompt" --dit sm-music --decoder same-s \
-           --seconds "$SECS" --cfg "$CFG" --negative-prompt "$NEG" \
+           --seconds "$SECS" --steps "$STEPS" --cfg "$CFG" --negative-prompt "$NEG" \
+           "${SEED_ARG[@]}" \
            --out "$RAW/$name.wav" 2>&1 | grep -oE '[0-9.]+s wall' | tr -d '\n'
 
     # ── clean-end master: trim tail silence, then a graceful 2s fade-out ──

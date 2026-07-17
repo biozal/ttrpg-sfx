@@ -165,6 +165,49 @@ Normalized to **−18 LUFS** (a touch louder than the −20 ambience beds — mu
 more foreground). Same LUFS approach as ambience, not the peak approach spells
 use: a tune has sustained level, not one transient to protect.
 
+**Steps, CFG, and prompt balance matter more for music than anything else.** All
+three were tuned by same-seed A/B listening; the settings are not arbitrary.
+
+- **Steps: 25.** `sa3` defaults to 8, fine for short noisy SFX but leaving
+  sustained music full of intermittent artifacts between the notes — the model
+  hasn't had enough passes to resolve clean tones. 25 clears it (~1 s per 45 s).
+
+- **CFG: 3.0 for fast tunes, 3.5 for ballads.** This is the big one. CFG above ~3
+  with a prominent drum in the mix oversaturates into audible distortion — a
+  "screwed-up EQ" sound. Isolated with a same-seed cfg ladder (3.0/3.5/4.0/4.5):
+  3.0 was the last clean rung. So fast tunes generate at 3.0 and get their low-end
+  from the **prompt** (a named deep drum), not from cranked guidance. Ballads have
+  no heavy drum to distort and hold together at 3.5.
+
+- **Drum-vs-melody balance is a prompt job, not a mix job.** A single generation
+  is one mixed stream — you can't turn the drum down afterward. Ask for a "driving
+  bass drum" and it buries the melody; the fast prompts instead lead with the
+  melodic instrument and place the drum "soft / gently / underneath".
+
+- **Percussion must be named as PERIOD instruments, or you get a modern kick.**
+  This one cost the most iteration. Prompting "bass drum" / "deep drum" makes
+  sm-music render a modern kick — rap and rock beats under a medieval tune. The
+  fix is twofold: name **frame drum** or **bodhran** (both period, both capable of
+  low-end; tabor tested unreliable — it often didn't render at all), and actively
+  negate the modern kit (`MODERN` in the script: kick drum, bass drum, drum
+  machine, rap, hip hop, rock, pop, …). Fast tunes alternate frame drum and
+  bodhran so 20 pieces don't share one backing track.
+
+- **Fast tunes are seed-pinned.** Each fast entry ends in `|<seed>`, so the
+  approved roll is reproducible across rebuilds. Ballads are not pinned (they were
+  never problematic and the model does them reliably) — a full run re-rolls them.
+  Use `--fast` / `--slow` to regenerate only one tempo and leave the other alone.
+
+- **No post EQ.** Boosting the low end to fake more thump only made it boomy; the
+  un-EQ'd drum tone at cfg 3.0 sounded best. The −18 LUFS loudnorm (with a
+  −1.5 dBTP limiter) is the only level processing, and it's also what removes the
+  clipping that raw `sa3` output has at full scale.
+
+- **Negative prompt kept minimal:** `vocals, singing, voice, choir, lyrics` plus
+  `slow, ballad` (fast) or `fast, frantic` (slow). Frequency-shaping terms like
+  "thin, tinny" that an earlier version carried actively coloured the sound at
+  higher guidance — dropped.
+
 ## web-encode.sh
 
 ```bash
