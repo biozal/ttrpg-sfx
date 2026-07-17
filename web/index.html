@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D&D Soundboard</title>
+<style>
+  :root {
+    --bg: #14100c;
+    --panel: #1e1813;
+    --panel-hi: #2a2118;
+    --edge: #3d3025;
+    --ink: #e8dcc8;
+    --dim: #9a8a72;
+    --ember: #d97a34;
+    --ember-hi: #f0954b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 2rem 1.25rem 4rem;
+    background: radial-gradient(ellipse at 50% -10%, #2a2018 0%, var(--bg) 60%);
+    color: var(--ink);
+    font: 16px/1.5 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    min-height: 100vh;
+  }
+  header { max-width: 1100px; margin: 0 auto 2rem; }
+  h1 { margin: 0 0 .35rem; font-size: 1.9rem; font-weight: 600; letter-spacing: .02em; }
+  .sub { margin: 0; color: var(--dim); font-size: .9rem; }
+
+  .bar {
+    max-width: 1100px; margin: 0 auto 1rem;
+    display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+    padding: .85rem 1.1rem;
+    background: var(--panel); border: 1px solid var(--edge); border-radius: 10px;
+  }
+  .bar label { font-size: .82rem; color: var(--dim); white-space: nowrap; }
+  .bar .grow { flex: 1; min-width: 120px; }
+  .val { font-size: .78rem; color: var(--dim); font-variant-numeric: tabular-nums; min-width: 3.2em; }
+  button.ghost {
+    background: transparent; border: 1px solid var(--edge); color: var(--dim);
+    padding: .4rem .8rem; border-radius: 6px; cursor: pointer;
+    font: inherit; font-size: .82rem; white-space: nowrap;
+  }
+  button.ghost:hover { border-color: var(--ember); color: var(--ember); }
+
+  .section {
+    max-width: 1100px; margin: 2rem auto .9rem;
+    display: flex; align-items: baseline; gap: .75rem;
+    border-bottom: 1px solid var(--edge); padding-bottom: .4rem;
+  }
+  .section:first-child { margin-top: .5rem; }
+  .section h2 {
+    margin: 0; font-size: 1.05rem; font-weight: 600;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--ember);
+  }
+  .section .note { font-size: .78rem; color: var(--dim); }
+
+  .grid {
+    max-width: 1100px; margin: 0 auto;
+    display: grid; gap: .85rem;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  }
+  .pad {
+    position: relative;
+    background: var(--panel); border: 1px solid var(--edge);
+    border-radius: 10px; padding: .9rem 1rem 1rem;
+    cursor: pointer; user-select: none;
+    transition: border-color .15s, background .15s, transform .08s;
+  }
+  .pad:hover { background: var(--panel-hi); border-color: #57432f; }
+  .pad:active { transform: translateY(1px); }
+  .pad.on {
+    border-color: var(--ember);
+    background: linear-gradient(180deg, #33231a 0%, var(--panel-hi) 100%);
+    box-shadow: 0 0 0 1px rgba(217,122,52,.25), 0 6px 22px -8px rgba(217,122,52,.5);
+  }
+  .pad .row { display: flex; align-items: center; gap: .5rem; }
+  .pad .name { flex: 1; font-size: 1.02rem; letter-spacing: .01em; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #4a3a2a; flex: none; }
+  .pad.on .dot { background: var(--ember-hi); box-shadow: 0 0 8px var(--ember); }
+  .pad.loading .dot { background: #6b5540; animation: pulse 1s infinite; }
+  .pad.fading .dot { animation: pulse .6s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+
+  /* Per-pad loop toggle. Stops click-through so it never toggles playback. */
+  .loop {
+    flex: none; cursor: pointer;
+    background: transparent; border: 1px solid var(--edge); color: var(--dim);
+    border-radius: 5px; padding: .1rem .4rem;
+    font: inherit; font-size: .72rem; line-height: 1.4;
+    min-width: 2.4em; text-align: center;
+  }
+  .loop:hover { border-color: var(--ember); color: var(--ember); }
+  .loop.looping { border-color: #6b5540; color: #c9a97f; }
+  .loop.once { border-color: #5a4a6b; color: #b9a6d6; }
+
+  /* Per-pad controls: each track owns its own level and its own fade time. */
+  .ctl { display: flex; align-items: center; gap: .5rem; margin-top: .5rem; }
+  .ctl:first-of-type { margin-top: .7rem; }
+  .ctl .lbl { font-size: .68rem; color: var(--dim); width: 2.2em; flex: none; letter-spacing: .03em; }
+  .ctl input { flex: 1; margin: 0; min-width: 0; }
+  .ctl .fv {
+    font-size: .68rem; color: var(--dim); width: 2.7em; flex: none;
+    text-align: right; font-variant-numeric: tabular-nums;
+  }
+
+  .err {
+    max-width: 1100px; margin: 0 auto 1.5rem; padding: .8rem 1rem;
+    border: 1px solid #7a3b2a; background: #2a1712; border-radius: 8px;
+    color: #f0b49b; font-size: .86rem; display: none;
+  }
+  footer { max-width: 1100px; margin: 2.5rem auto 0; color: var(--dim); font-size: .78rem; line-height: 1.7; }
+  input[type=range] { accent-color: var(--ember); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>D&amp;D Soundboard</h1>
+  <p class="sub">Ambience layers under everything; spells fire over the top.
+    Run a storm, drop a tavern under it, then land a fireball.</p>
+</header>
+
+<div class="err" id="err"></div>
+
+<div class="bar">
+  <label for="master">Master</label>
+  <input class="grow" type="range" id="master" min="0" max="1" step="0.01" value="0.8">
+  <button class="ghost" id="loopall">All: loop</button>
+  <button class="ghost" id="stopall">Stop all</button>
+</div>
+
+<div id="board"></div>
+
+<footer>
+  Uses the Web Audio API rather than <code>&lt;audio loop&gt;</code>, which gaps
+  audibly between repeats in most browsers. Buffers are decoded once and looped
+  by the audio graph, so seams stay seamless. Fades are gain ramps on the graph,
+  so they never click.
+  <br>
+  Each track has its own <strong>Vol</strong> and <strong>Fade</strong> — a storm
+  can swell over 4s while a fireball snaps in at 0.
+  <strong>∞</strong> loops forever; click again to stop.
+  <strong>1×</strong> fires once and releases the pad; click again to retrigger.
+  Either button flips its pad between the two, mid-play if you like.
+</footer>
+
+<script>
+// Opus @ 96k in .ogg — half the size of mp3, no encoder padding at loop seams.
+// Needs Safari 18.4+; Chrome/Firefox/Edge have had it for years. For an older
+// device, run `./web-encode.sh output/ready web/audio-mp3 mp3` and set these to
+// "audio-mp3" / "mp3".
+const AUDIO_DIR = "audio-opus";
+const EXT = "ogg";
+
+// Two kinds of pad, with different defaults:
+//   ambience — long beds, loop forever, ease in over 1.5s
+//   spells   — short one-shots, fire once, no fade (the file already has 5ms/120ms
+//              edge fades baked in, so Fade=0 gives an instant attack, no click)
+const SECTIONS = [
+  {
+    title: "Ambience",
+    note: "Loop forever. Layer freely.",
+    defaults: { loop: true, fade: 1.5 },
+    items: [
+      ["tavern_busy",   "Tavern — Busy"],
+      ["tavern_quiet",  "Tavern — Quiet"],
+      ["storm_heavy",   "Storm — Heavy"],
+      ["storm_distant", "Storm — Distant"],
+      ["crowd_market",  "Crowd — Market"],
+      ["crowd_angry",   "Crowd — Angry"],
+      ["cave_deep",     "Cave — Deep"],
+      ["dungeon_stone", "Dungeon — Stone"],
+      ["forest_night",  "Forest — Night"],
+      ["forest_day",    "Forest — Day"],
+      ["battle_melee",  "Battle — Melee"],
+      ["ship_sea",      "Ship — At Sea"],
+      ["campfire",      "Campfire"],
+      ["temple_holy",   "Temple — Holy"],
+    ],
+  },
+  {
+    title: "Spells",
+    note: "Fire once. Click again to retrigger.",
+    defaults: { loop: false, fade: 0 },
+    items: [
+      ["fireball",        "Fireball"],
+      ["lightning_bolt",  "Lightning Bolt"],
+      ["magic_missile",   "Magic Missile"],
+      ["eldritch_blast",  "Eldritch Blast"],
+      ["thunderwave",     "Thunderwave"],
+      ["fire_bolt",       "Fire Bolt"],
+      ["scorching_ray",   "Scorching Ray"],
+      ["chain_lightning", "Chain Lightning"],
+      ["shatter",         "Shatter"],
+      ["cone_of_cold",    "Cone of Cold"],
+      ["ray_of_frost",    "Ray of Frost"],
+      ["guiding_bolt",    "Guiding Bolt"],
+      ["sacred_flame",    "Sacred Flame"],
+      ["healing_word",    "Healing Word"],
+      ["cure_wounds",     "Cure Wounds"],
+      ["revivify",        "Revivify"],
+      ["counterspell",    "Counterspell"],
+      ["dispel_magic",    "Dispel Magic"],
+      ["shield_spell",    "Shield"],
+      ["misty_step",      "Misty Step"],
+    ],
+  },
+];
+
+// Flat [name, label] list — used anywhere that doesn't care about sections.
+const SCENES = SECTIONS.flatMap(s => s.items);
+
+const ctx = new (window.AudioContext || window.webkitAudioContext)();
+const masterGain = ctx.createGain();
+masterGain.gain.value = 0.8;
+masterGain.connect(ctx.destination);
+
+// name -> { buffer, source, gain, vol, fade, loop, startedAt }
+// vol / fade / loop are per track — nothing about playback lives on the master.
+const state = new Map();
+const board = document.getElementById("board");
+const errBox = document.getElementById("err");
+// A hard stop still needs a tiny ramp — cutting gain to zero instantly clicks.
+const MIN_FADE = 0.015;
+
+function showErr(msg) { errBox.textContent = msg; errBox.style.display = "block"; }
+const padEl = name => document.querySelector(`.pad[data-name="${name}"]`);
+
+// ---- build UI ----------------------------------------------------------
+function buildPad(name, label, defaults) {
+  const pad = document.createElement("div");
+  pad.className = "pad";
+  pad.dataset.name = name;
+  const loopOn = defaults.loop;
+  pad.innerHTML =
+    `<div class="row">
+       <span class="dot"></span>
+       <span class="name">${label}</span>
+       <button class="loop ${loopOn ? "looping" : "once"}"
+         title="${loopOn ? "Looping — click for one-shot" : "One-shot — click to loop"}"
+         >${loopOn ? "∞" : "1×"}</button>
+     </div>
+     <div class="ctl">
+       <span class="lbl">Vol</span>
+       <input class="volslider" type="range" min="0" max="1" step="0.01" value="0.8"
+         aria-label="${label} volume">
+     </div>
+     <div class="ctl">
+       <span class="lbl">Fade</span>
+       <input class="fadeslider" type="range" min="0" max="5" step="0.1" value="${defaults.fade}"
+         aria-label="${label} fade time">
+       <span class="fv">${defaults.fade.toFixed(1)}s</span>
+     </div>`;
+
+  // Sliders and the loop button must not toggle the pad underneath them.
+  const stopClick = e => e.stopPropagation();
+
+  const volSlider = pad.querySelector(".volslider");
+  volSlider.addEventListener("click", stopClick);
+  volSlider.addEventListener("input", e => setVolume(name, +e.target.value));
+
+  const fadeSlider = pad.querySelector(".fadeslider");
+  const fadeReadout = pad.querySelector(".fv");
+  fadeSlider.addEventListener("click", stopClick);
+  fadeSlider.addEventListener("input", e => {
+    const v = +e.target.value;
+    state.get(name).fade = v;
+    fadeReadout.textContent = `${v.toFixed(1)}s`;
+    // Retime a one-shot's tail fade if it's mid-flight.
+    const s = state.get(name);
+    if (s.source && !s.loop) scheduleTailFade(s, s.startedAt + s.buffer.duration);
+  });
+
+  const loopBtn = pad.querySelector(".loop");
+  loopBtn.addEventListener("click", e => { e.stopPropagation(); toggleLoop(name); });
+
+  pad.addEventListener("click", () => toggle(name));
+  state.set(name, {
+    buffer: null, source: null, gain: null,
+    vol: 0.8, fade: defaults.fade, loop: defaults.loop, startedAt: 0,
+  });
+  return pad;
+}
+
+for (const section of SECTIONS) {
+  const head = document.createElement("div");
+  head.className = "section";
+  head.innerHTML = `<h2>${section.title}</h2><span class="note">${section.note}</span>`;
+  board.appendChild(head);
+
+  const grid = document.createElement("div");
+  grid.className = "grid";
+  for (const [name, label] of section.items) {
+    grid.appendChild(buildPad(name, label, section.defaults));
+  }
+  board.appendChild(grid);
+}
+
+// ---- audio -------------------------------------------------------------
+async function load(name) {
+  const url = `${AUDIO_DIR}/${name}.${EXT}`;
+  const pad = padEl(name);
+  pad.classList.add("loading");
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+    state.get(name).buffer = buf;
+    return buf;
+  } catch (e) {
+    showErr(`Could not load ${url} — ${e.message}. ` +
+            `If this browser can't decode Opus (Safari older than 18.4), build the ` +
+            `mp3 fallback: ./web-encode.sh output/ready web/audio-mp3 mp3 — then set ` +
+            `AUDIO_DIR="audio-mp3" and EXT="mp3" at the top of index.html.`);
+    throw e;
+  } finally {
+    pad.classList.remove("loading");
+  }
+}
+
+// Schedule the tail fade for a one-shot: hold volume, then ramp to silence over
+// the last `fade` seconds so the clip doesn't end on a hard edge. `endsAt` is an
+// absolute AudioContext time.
+function scheduleTailFade(s, endsAt) {
+  if (!s.gain) return;
+  const fade = Math.min(s.fade, s.buffer.duration / 2);
+  if (fade <= 0) return;
+  const now = ctx.currentTime;
+  const from = Math.max(now, endsAt - fade);
+  s.gain.gain.cancelScheduledValues(from);
+  s.gain.gain.setValueAtTime(s.vol, from);
+  s.gain.gain.linearRampToValueAtTime(0, endsAt);
+}
+
+function start(name) {
+  const s = state.get(name);
+  const now = ctx.currentTime;
+  const fade = s.fade;
+
+  const src = ctx.createBufferSource();
+  src.buffer = s.buffer;
+  src.loop = s.loop;
+
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, now);
+  if (fade > 0) g.gain.linearRampToValueAtTime(s.vol, now + fade);
+  else g.gain.setValueAtTime(s.vol, now);
+
+  src.connect(g).connect(masterGain);
+
+  s.source = src; s.gain = g; s.startedAt = now;
+  if (!s.loop) scheduleTailFade(s, now + s.buffer.duration);
+
+  // Fires when a one-shot reaches its end. Guard against a stale source
+  // clobbering a newer one after a fast off/on.
+  src.onended = () => { if (s.source === src) clear(name); };
+
+  src.start(now);
+  padEl(name).classList.add("on");
+}
+
+function stop(name, { immediate = false } = {}) {
+  const s = state.get(name);
+  if (!s.source) return;
+  const now = ctx.currentTime;
+  const fade = immediate ? MIN_FADE : Math.max(s.fade, MIN_FADE);
+  const src = s.source, g = s.gain;
+  const pad = padEl(name);
+
+  // We're tearing this source down deliberately — don't let onended run cleanup
+  // against whatever occupies the slot by then.
+  src.onended = null;
+
+  // Drop any pending ramps (fade-in, tail fade) and ramp down from wherever the
+  // gain actually is right now, so an interrupted fade-in doesn't jump to full.
+  g.gain.cancelScheduledValues(now);
+  g.gain.setValueAtTime(g.gain.value, now);
+  g.gain.linearRampToValueAtTime(0, now + fade);
+  try { src.stop(now + fade); } catch (_) {}
+
+  // Free the slot immediately so a re-click starts a fresh source while this one
+  // is still fading out. The old node stays alive via closure until stop() lands.
+  s.source = null; s.gain = null;
+  pad.classList.remove("on");
+  pad.classList.add("fading");
+  setTimeout(() => { if (!s.source) pad.classList.remove("fading"); }, fade * 1000);
+}
+
+function clear(name) {
+  const s = state.get(name);
+  s.source = null; s.gain = null;
+  const pad = padEl(name);
+  pad.classList.remove("on", "fading");
+}
+
+async function toggle(name) {
+  if (ctx.state === "suspended") await ctx.resume();
+  const s = state.get(name);
+
+  if (s.source) {
+    // A loop is a toggle: click again to stop it.
+    if (s.loop) { stop(name); return; }
+    // A one-shot is a trigger: click again to fire it from the top. Tear the old
+    // one down over 15ms rather than instantly, so the restart doesn't click.
+    stop(name, { immediate: true });
+  }
+
+  if (!s.buffer) { try { await load(name); } catch { return; } }
+  start(name);
+}
+
+function setVolume(name, v) {
+  const s = state.get(name);
+  s.vol = v;
+  if (!s.gain) return;
+  const now = ctx.currentTime;
+  // Dragging the fader is an explicit override: cancel pending ramps (including
+  // a one-shot's tail fade) and glide to the new level.
+  s.gain.gain.cancelScheduledValues(now);
+  s.gain.gain.setValueAtTime(s.gain.gain.value, now);
+  s.gain.gain.linearRampToValueAtTime(v, now + 0.05);
+  if (s.source && !s.source.loop) {
+    scheduleTailFade(s, s.startedAt + s.buffer.duration);
+  }
+}
+
+function toggleLoop(name) {
+  const s = state.get(name);
+  s.loop = !s.loop;
+
+  const btn = padEl(name).querySelector(".loop");
+  btn.textContent = s.loop ? "∞" : "1×";
+  btn.classList.toggle("looping", s.loop);
+  btn.classList.toggle("once", !s.loop);
+  btn.title = s.loop ? "Looping — click for one-shot" : "One-shot — click to loop";
+
+  // Apply live, so you can flip a running scene without restarting it.
+  if (!s.source) return;
+  s.source.loop = s.loop;
+
+  if (!s.loop) {
+    // Turning looping off mid-play: work out where the playhead is inside the
+    // buffer and fade out at the end of the current pass.
+    const dur = s.buffer.duration;
+    const pos = (ctx.currentTime - s.startedAt) % dur;
+    scheduleTailFade(s, ctx.currentTime + (dur - pos));
+  } else {
+    // Back to looping: drop the scheduled tail fade and hold the level.
+    const now = ctx.currentTime;
+    s.gain.gain.cancelScheduledValues(now);
+    s.gain.gain.setValueAtTime(s.gain.gain.value, now);
+    s.gain.gain.linearRampToValueAtTime(s.vol, now + 0.05);
+  }
+}
+
+// ---- global controls ---------------------------------------------------
+document.getElementById("master").addEventListener("input", e => {
+  masterGain.gain.setTargetAtTime(+e.target.value, ctx.currentTime, 0.01);
+});
+
+document.getElementById("stopall").addEventListener("click", () => {
+  for (const [name, s] of state) if (s.source) stop(name);
+});
+
+const loopAllBtn = document.getElementById("loopall");
+loopAllBtn.addEventListener("click", () => {
+  // Flip everything to whichever mode is currently the minority.
+  const target = [...state.values()].filter(s => s.loop).length <= SCENES.length / 2;
+  for (const [name, s] of state) if (s.loop !== target) toggleLoop(name);
+  loopAllBtn.textContent = target ? "All: one-shot" : "All: loop";
+});
+</script>
+</body>
+</html>

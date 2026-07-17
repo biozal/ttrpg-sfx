@@ -1,0 +1,33 @@
+# This repo is the *toolkit*, not the audio and not the models.
+# Everything ignored here is either downloadable or regenerable in ~80 seconds
+# (see docs/setup.md). The working tree is ~13 GB; the repo is a few hundred KB.
+
+# ── Model weights (10 GB) ────────────────────────────────────────────────
+# Pulled from HuggingFace by ./setup.sh.
+models/
+
+# ── Upstream clones (1.9 GB) ─────────────────────────────────────────────
+# Third-party repos, cloned by ./setup.sh at pinned commits.
+# NOTE: our MOSS Apple Silicon fixes live in patches/, NOT here — this
+# directory is disposable and gets re-cloned and re-patched from scratch.
+stable-audio-3/
+MOSS-TTS/
+
+# ── Generated audio (911 MB WAV + 14 MB opus) ────────────────────────────
+# Output of generate-library.sh / generate-spells.sh. Regenerable in ~80s.
+# Binary churn in git is miserable and these are pure build artifacts.
+output/
+web/audio-opus/
+web/audio-mp3/
+
+# ── Python ───────────────────────────────────────────────────────────────
+.venv/
+__pycache__/
+*.pyc
+
+# ── macOS ────────────────────────────────────────────────────────────────
+.DS_Store
+
+# ── Scratch ──────────────────────────────────────────────────────────────
+*.log
+.playwright-mcp/
