@@ -16,6 +16,7 @@ cd ttrpg-sfx
 
 ./generate-library.sh --web   # 14 ambience beds   (~65s)
 ./generate-spells.sh          # 20 spell one-shots (~15s)
+./generate-music.sh           # 30 bard/tavern tunes (~1:45)
 ./serve.sh                    # → http://127.0.0.1:8777
 ```
 
@@ -33,6 +34,11 @@ temple. 117 s each, seamlessly looping, stereo, loudness-matched.
 thunderwave, fire bolt, scorching ray, chain lightning, shatter, cone of cold,
 ray of frost, guiding bolt, sacred flame, healing word, cure wounds, revivify,
 counterspell, dispel magic, shield, misty step. 3–6 s, peak-matched.
+
+**30 instrumental bard tunes** — lute, harp, lyre, mandolin, piano, harpsichord,
+fiddle, cello, recorder, flute, hurdy-gurdy, accordion, tin whistle, and small
+ensembles. ~45 s, half lively/half ballad, no singing. Each ships as both a
+seamless loop and a clean-ending version — the soundboard's ∞/1× toggle picks.
 
 **A soundboard** that layers them, with per-track volume, fade, and loop/one-shot.
 
@@ -75,6 +81,7 @@ handle the pipeline and the soundboard wiring:
 |---|---|
 | `generate-ambience` | looping beds — crowd noise, weather, room tone, locations |
 | `generate-spell-sfx` | one-shots — spells, impacts, traps, roars |
+| `generate-music` | instrumental — tavern dances, ballads, bard tunes |
 
 > "I need ambience for a rainy moor at night"
 > "make me a sound for when the portcullis slams shut"
@@ -103,6 +110,7 @@ handle the pipeline and the soundboard wiring:
 | `new-sound.sh --type <t> --name <n> --prompt <p>` | **one sound, end to end** |
 | `generate-library.sh [--loop\|--web]` | batch-build every scene in `SCENES` |
 | `generate-spells.sh [--wav]` | batch-build every spell in `SPELLS` |
+| `generate-music.sh [--wav]` | batch-build every tune in `SONGS` (loop + clean-end) |
 | `make-loop.sh in.wav out.wav [xfade]` | one clip → seamless loop |
 | `normalize.sh <in> <out> [LUFS]` | match loudness across a folder |
 | `web-encode.sh <in> <out> [fmt] [rate]` | compress for the browser |

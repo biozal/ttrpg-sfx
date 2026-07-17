@@ -15,11 +15,12 @@ fail.
 
 ## Using it
 
-Two sections, different defaults:
+Three sections, different defaults:
 
 | Section | Default | Click behavior |
 |---|---|---|
 | **Ambience** | `∞` looping, 1.5 s fade | click to start, click again to **stop** |
+| **Music** | `∞` looping, 1.0 s fade | click to start; `∞`/`1×` picks loop vs. clean ending |
 | **Spells** | `1×` one-shot, 0 s fade | click to fire, click again to **retrigger** |
 
 | Control | Where | Does |
@@ -145,6 +146,35 @@ start(name);
 clicks, even when you're about to start something new.
 
 ---
+
+## Music variants
+
+Music is the one section where a track has **two** audio files: a seamless
+crossfade loop (`name.ogg`) and a clean-ending version (`name_once.ogg`). The
+`∞`/`1×` toggle, which everywhere else just flips `source.loop`, here also picks
+which file plays:
+
+- `∞` → loads `name.ogg`, loops it forever (background bard)
+- `1×` → loads `name_once.ogg`, plays the piece through to its composed ending
+
+A `variants: true` flag on the section drives this. The machinery:
+
+```js
+function variantKey(s) { return !s.variants ? "default" : (s.loop ? "loop" : "once"); }
+function variantUrl(name, s) {
+  const suffix = (s.variants && !s.loop) ? "_once" : "";
+  return `${AUDIO_DIR}/${name}${suffix}.${EXT}`;
+}
+```
+
+Buffers are cached per variant (`s.buffers = { loop, once }`), so after the first
+play of each, flipping the toggle is instant. Set the mode **before** you click
+play — the file is chosen at start time. (Flipping mid-play does the live
+`source.loop` change on the current buffer, an approximation; the other file
+loads on the next start.)
+
+Adding a variant section is just another `SECTIONS` entry with `variants: true`
+and a generator that emits both `name.*` and `name_once.*`.
 
 ## Adding sounds
 

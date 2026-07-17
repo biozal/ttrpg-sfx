@@ -138,6 +138,33 @@ carrying on with a wrong number.
 
 ---
 
+## Music: generate → clean-end + loop → encode both
+
+```bash
+./generate-music.sh          # 30 tunes, both forms, ~1:45
+./generate-music.sh --wav    # stop before opus
+```
+
+Uses the **sm-music** model, not sm-sfx. Everything is instrumental — a strong
+negative prompt (`vocals, singing, voice, choir, lyrics, ...`) keeps singing out,
+and each prompt names a specific 1–3 instrument ensemble so the model doesn't
+inflate the arrangement.
+
+Every song is produced in **two forms**, because tavern music has two table uses:
+
+| Form | Path | For |
+|---|---|---|
+| clean end | `output/music/<name>.wav` | plays once with a graceful 2 s fade-out |
+| seamless loop | `output/music-loops/<name>.wav` | tail crossfaded over head, loops forever |
+
+Both encode to opus: `<name>.ogg` (loop) and `<name>_once.ogg` (clean end). The
+soundboard's ∞/1× toggle picks between them per track — see
+[soundboard.md](soundboard.md#music-variants).
+
+Normalized to **−18 LUFS** (a touch louder than the −20 ambience beds — music is
+more foreground). Same LUFS approach as ambience, not the peak approach spells
+use: a tune has sustained level, not one transient to protect.
+
 ## web-encode.sh
 
 ```bash

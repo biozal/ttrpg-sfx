@@ -67,8 +67,8 @@ Nothing here installs into it or depends on it.
 | `models/` | 10 GB | no — MOSS weights (optional) |
 | `MOSS-TTS/` | 1.4 GB | no — upstream clone |
 | `stable-audio-3/` | 473 MB | no — upstream clone |
-| `output/` | 911 MB | no — generated WAV |
-| `web/audio-opus/` | 14 MB | no — generated opus |
+| `output/` | ~1.4 GB | no — generated WAV (ambience, spells, music × 2 forms) |
+| `web/audio-opus/` | ~50 MB | no — generated opus |
 | everything else | few hundred KB | **yes** |
 
 The repo tracks the toolkit. Everything else is downloadable or regenerable in

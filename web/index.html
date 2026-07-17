@@ -42,6 +42,8 @@
     font: inherit; font-size: .82rem; white-space: nowrap;
   }
   button.ghost:hover { border-color: var(--ember); color: var(--ember); }
+  button.ghost.danger { border-color: #6b3a2a; color: #d98a6a; }
+  button.ghost.danger:hover { border-color: #d9563a; color: #f0765a; background: #2a1512; }
 
   .section {
     max-width: 1100px; margin: 2rem auto .9rem;
@@ -127,7 +129,8 @@
   <label for="master">Master</label>
   <input class="grow" type="range" id="master" min="0" max="1" step="0.01" value="0.8">
   <button class="ghost" id="loopall">All: loop</button>
-  <button class="ghost" id="stopall">Stop all</button>
+  <button class="ghost" id="fadeall">Fade out</button>
+  <button class="ghost danger" id="stopall">Stop</button>
 </div>
 
 <div id="board"></div>
@@ -142,7 +145,8 @@
   can swell over 4s while a fireball snaps in at 0.
   <strong>∞</strong> loops forever; click again to stop.
   <strong>1×</strong> fires once and releases the pad; click again to retrigger.
-  Either button flips its pad between the two, mid-play if you like.
+  For music, <strong>∞</strong> plays the seamless loop and <strong>1×</strong>
+  plays the piece through with its own ending — set it before you click.
 </footer>
 
 <script>
@@ -177,6 +181,47 @@ const SECTIONS = [
       ["ship_sea",      "Ship — At Sea"],
       ["campfire",      "Campfire"],
       ["temple_holy",   "Temple — Holy"],
+    ],
+  },
+  {
+    title: "Music",
+    note: "Instrumental. ∞ loops seamlessly · 1× plays the piece through with its own ending.",
+    defaults: { loop: true, fade: 1.0 },
+    // Each music track ships as two files: name.ogg (crossfade loop) and
+    // name_once.ogg (clean ending). The ∞/1× toggle picks which one plays.
+    variants: true,
+    // Fast dances first (what a busy inn wants), ballads after.
+    items: [
+      ["lute_jig",                     "Lute — Jig"],
+      ["fiddle_reel",                  "Fiddle — Reel"],
+      ["mandolin_reel",                "Mandolin — Reel"],
+      ["gittern_saltarello",           "Gittern — Saltarello"],
+      ["harp_reel",                    "Harp — Reel"],
+      ["lute_galliard",                "Lute — Galliard"],
+      ["harpsichord_gigue",            "Harpsichord — Gigue"],
+      ["recorder_galliard",            "Recorder — Galliard"],
+      ["fiddle_hoedown",               "Fiddle — Hoedown"],
+      ["concertina_hornpipe",          "Concertina — Hornpipe"],
+      ["accordion_polka",              "Accordion — Polka"],
+      ["accordion_tarantella",         "Accordion — Tarantella"],
+      ["hurdygurdy_branle",            "Hurdy-Gurdy — Branle"],
+      ["dulcimer_reel",                "Dulcimer — Reel"],
+      ["pipe_tabor_dance",             "Pipe & Tabor"],
+      ["bagpipe_jig",                  "Bagpipes — Jig"],
+      ["whistle_bodhran_jig",          "Whistle & Bodhrán"],
+      ["fiddle_flute_jig",             "Fiddle & Flute"],
+      ["lute_fiddle_reel",             "Lute & Fiddle"],
+      ["mandolin_fiddle_bodhran_trio", "Mandolin · Fiddle · Bodhrán"],
+      ["lute_lament",                  "Lute — Lament"],
+      ["harp_ballad",                  "Harp — Ballad"],
+      ["harp_lullaby",                 "Harp — Lullaby"],
+      ["piano_ballad",                 "Piano — Ballad"],
+      ["piano_reverie",                "Piano — Reverie"],
+      ["cello_lament",                 "Cello — Lament"],
+      ["viol_elegy",                   "Viol — Elegy"],
+      ["flute_pastoral",               "Flute — Pastoral"],
+      ["tinwhistle_air",               "Tin Whistle — Air"],
+      ["lute_recorder_cello_trio",     "Lute · Recorder · Cello"],
     ],
   },
   {
@@ -219,6 +264,9 @@ masterGain.connect(ctx.destination);
 // name -> { buffer, source, gain, vol, fade, loop, startedAt }
 // vol / fade / loop are per track — nothing about playback lives on the master.
 const state = new Map();
+// Every currently-sounding BufferSource, including ones mid-fade-out whose pad
+// slot has already been freed. The hard Stop kills this set directly.
+const liveSources = new Set();
 const board = document.getElementById("board");
 const errBox = document.getElementById("err");
 // A hard stop still needs a tiny ramp — cutting gain to zero instantly clicks.
@@ -227,8 +275,19 @@ const MIN_FADE = 0.015;
 function showErr(msg) { errBox.textContent = msg; errBox.style.display = "block"; }
 const padEl = name => document.querySelector(`.pad[data-name="${name}"]`);
 
+// Music tracks have two files (loop / clean-end); the ∞/1× toggle chooses.
+// Everything else has a single file. These helpers hide that difference.
+function variantKey(s) {
+  if (!s.variants) return "default";
+  return s.loop ? "loop" : "once";
+}
+function variantUrl(name, s) {
+  const suffix = (s.variants && !s.loop) ? "_once" : "";
+  return `${AUDIO_DIR}/${name}${suffix}.${EXT}`;
+}
+
 // ---- build UI ----------------------------------------------------------
-function buildPad(name, label, defaults) {
+function buildPad(name, label, defaults, variants) {
   const pad = document.createElement("div");
   pad.className = "pad";
   pad.dataset.name = name;
@@ -277,8 +336,9 @@ function buildPad(name, label, defaults) {
 
   pad.addEventListener("click", () => toggle(name));
   state.set(name, {
-    buffer: null, source: null, gain: null,
-    vol: 0.8, fade: defaults.fade, loop: defaults.loop, startedAt: 0,
+    buffer: null, buffers: {}, source: null, gain: null,
+    vol: 0.8, fade: defaults.fade, loop: defaults.loop,
+    variants: !!variants, startedAt: 0,
   });
   return pad;
 }
@@ -292,21 +352,28 @@ for (const section of SECTIONS) {
   const grid = document.createElement("div");
   grid.className = "grid";
   for (const [name, label] of section.items) {
-    grid.appendChild(buildPad(name, label, section.defaults));
+    grid.appendChild(buildPad(name, label, section.defaults, section.variants));
   }
   board.appendChild(grid);
 }
 
 // ---- audio -------------------------------------------------------------
 async function load(name) {
-  const url = `${AUDIO_DIR}/${name}.${EXT}`;
+  const s = state.get(name);
+  const key = variantKey(s);
+  // Cache per variant, so flipping ∞/1× on a music track is instant after the
+  // first play of each.
+  if (s.buffers[key]) { s.buffer = s.buffers[key]; return s.buffer; }
+
+  const url = variantUrl(name, s);
   const pad = padEl(name);
   pad.classList.add("loading");
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buf = await ctx.decodeAudioData(await res.arrayBuffer());
-    state.get(name).buffer = buf;
+    s.buffers[key] = buf;
+    s.buffer = buf;
     return buf;
   } catch (e) {
     showErr(`Could not load ${url} — ${e.message}. ` +
@@ -352,25 +419,29 @@ function start(name) {
   s.source = src; s.gain = g; s.startedAt = now;
   if (!s.loop) scheduleTailFade(s, now + s.buffer.duration);
 
+  // Track every live node so the hard Stop can kill even ones mid-fade-out,
+  // whose pad slot has already been freed.
+  liveSources.add(src);
   // Fires when a one-shot reaches its end. Guard against a stale source
   // clobbering a newer one after a fast off/on.
-  src.onended = () => { if (s.source === src) clear(name); };
+  src.onended = () => { liveSources.delete(src); if (s.source === src) clear(name); };
 
   src.start(now);
   padEl(name).classList.add("on");
 }
 
-function stop(name, { immediate = false } = {}) {
+function stop(name, { immediate = false, fade: fadeOverride } = {}) {
   const s = state.get(name);
   if (!s.source) return;
   const now = ctx.currentTime;
-  const fade = immediate ? MIN_FADE : Math.max(s.fade, MIN_FADE);
+  const fade = immediate ? MIN_FADE
+             : Math.max(fadeOverride != null ? fadeOverride : s.fade, MIN_FADE);
   const src = s.source, g = s.gain;
   const pad = padEl(name);
 
-  // We're tearing this source down deliberately — don't let onended run cleanup
-  // against whatever occupies the slot by then.
-  src.onended = null;
+  // We're tearing this source down deliberately. Keep onended only as a
+  // liveSources cleanup — don't let it clear whatever occupies the slot by then.
+  src.onended = () => { liveSources.delete(src); };
 
   // Drop any pending ramps (fade-in, tail fade) and ramp down from wherever the
   // gain actually is right now, so an interrupted fade-in doesn't jump to full.
@@ -406,7 +477,11 @@ async function toggle(name) {
     stop(name, { immediate: true });
   }
 
-  if (!s.buffer) { try { await load(name); } catch { return; } }
+  // Ensure the buffer for the CURRENT variant is the active one. For a music
+  // track flipped ∞→1× this loads (or reuses) the clean-end file.
+  const key = variantKey(s);
+  if (s.buffers[key]) s.buffer = s.buffers[key];
+  else { try { await load(name); } catch { return; } }
   start(name);
 }
 
@@ -459,8 +534,23 @@ document.getElementById("master").addEventListener("input", e => {
   masterGain.gain.setTargetAtTime(+e.target.value, ctx.currentTime, 0.01);
 });
 
+// Fade out — wind everything down gracefully over a fixed 1.5s, regardless of
+// each track's own fade (which may be 0 for spells). The "calm it down" button.
+document.getElementById("fadeall").addEventListener("click", () => {
+  for (const [name, s] of state) if (s.source) stop(name, { fade: 1.5 });
+});
+
+// Stop — hard kill switch. Cuts everything instantly, INCLUDING tracks already
+// mid-fade-out (whose slot is freed but whose node is still sounding). This is
+// why liveSources exists: those nodes aren't reachable through state anymore.
 document.getElementById("stopall").addEventListener("click", () => {
-  for (const [name, s] of state) if (s.source) stop(name);
+  const now = ctx.currentTime;
+  for (const src of liveSources) { try { src.stop(now); } catch (_) {} }
+  liveSources.clear();
+  for (const [name, s] of state) {
+    s.source = null; s.gain = null;
+    padEl(name).classList.remove("on", "fading");
+  }
 });
 
 const loopAllBtn = document.getElementById("loopall");
